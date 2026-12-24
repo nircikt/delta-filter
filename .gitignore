@@ -1,0 +1,16 @@
+# build intermediates
+bin/
+obj/
+*.user
+*.suo
+
+# local development notes / backups / raw captures (not part of public repo)
+README.dev.md
+src/*.bak*
+docs/review.md
+docs/game-ab/
+docs/delta-game-wgc.png
+docs/filter-compare.png
+docs/sharpen-*.png
+dist/SharpenEngine.exe
+docs/deltafilter-ui.png
