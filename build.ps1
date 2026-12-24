@@ -2,10 +2,11 @@
 .SYNOPSIS
     编译 DeltaFilter。
 .DESCRIPTION
-    默认编译主程序 src\DeltaFilter.cs -> dist\DeltaFilter.exe。
+    默认编译主程序 src\*.cs（Core / UiKit / MainForm / Program）-> dist\DeltaFilter.exe，并嵌入 assets\DeltaFilter.ico。
     加 -Experimental 才编译已弃用的锐化实验 experimental\sharpen-engine -> dist\SharpenEngine.exe。
+    -OutFile 可指定其它输出路径，用于在旧实例运行期间先编译到暂存文件。
 #>
-param([switch]$Experimental)
+param([switch]$Experimental, [string]$OutFile = "")
 
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -26,11 +27,15 @@ if ($Experimental) {
     Write-Host "Compiling experimental SharpenEngine ($($sources.Count) files) -> $outExe ..."
     & $csc /nologo /target:winexe /codepage:65001 /out:$outExe /optimize+ /win32manifest:"$srcDir\app.manifest" $sources
 } else {
-    $src = Join-Path $root "src\DeltaFilter.cs"
-    $outExe = Join-Path $outDir "DeltaFilter.exe"
-    Write-Host "Compiling DeltaFilter -> $outExe ..."
+    $srcDir = Join-Path $root "src"
+    $sources = Get-ChildItem -Path "$srcDir\*.cs" | Sort-Object Name | Select-Object -ExpandProperty FullName
+    if ($sources.Count -eq 0) { Write-Error "No source files found in $srcDir"; exit 1 }
+    if ($OutFile) { $outExe = $OutFile } else { $outExe = Join-Path $outDir "DeltaFilter.exe" }
+    $ico = Join-Path $root "assets\DeltaFilter.ico"
+    Write-Host "Compiling DeltaFilter ($($sources.Count) files) -> $outExe ..."
     & $csc /nologo /target:winexe /codepage:65001 /out:$outExe /optimize+ `
-        /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll $src
+        /win32icon:$ico "/resource:$ico,DeltaFilter.ico" `
+        /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll $sources
 }
 if ($LASTEXITCODE -ne 0) {
     Write-Error "Compilation failed with exit code $LASTEXITCODE"
