@@ -28,6 +28,7 @@ static class Program
             Preset[] ps = new Preset[] {
                 new Preset("柔和", 94, 92, 4, 0, 3, 0, 0, true, ""),
                 new Preset("柔和·清晰", 118, 97, 5, -3, -4, 0, 0, true, ""),
+                new Preset("柔和平衡", 125, 102, 6, -4, -5, 0, 0, true, ""),
                 new Preset("柔和·远距", 130, 104, 6, -5, -5, 0, 0, true, ""),
             };
             foreach (Preset p in ps)

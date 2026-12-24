@@ -17,6 +17,7 @@ class MainForm : Form
         new Preset("原图",       100, 100, 0,  0,  0, 0, 0, true, "恒等矩阵，不做任何色彩改动"),
         new Preset("柔和",        94,  92, 4,  0,  3, 0, 0, true, "低对比、微暖、略提亮：不刺眼的柔和观感"),
         new Preset("柔和·清晰",   118,  97, 5, -3, -4, 0, 0, true, "柔和的底子 + 抬饱和 + 冷色去雾，让远处目标从灰绿场景里跳出来"),
+        new Preset("柔和平衡",     125, 102, 6, -4, -5, 0, 0, true, "柔和·清晰与柔和·远距的中间档：色彩更均衡，远距目标保留一定辨识度"),
         new Preset("柔和·远距",   130, 104, 6, -5, -5, 0, 0, true, "中间调 +6 · 饱和度 130% · 冷色去雾，远距辨识更强"),
     };
 
@@ -911,7 +912,7 @@ class MainForm : Form
         else { ct = "准星 · 已关闭"; cd = Ui.Faint; }
         Dot(g, 35, sy + 68, 3f, cd);
         Ui.Text(g, ct, Ui.F(12f), chkCross.Checked ? Ui.InkSoft : Ui.Muted, 46, sy + 58, 118, 20);
-        Ui.Text(g, "DeltaFilter  v1.2", Ui.F(10.5f), Ui.Faint, 24, lh - 32, 150, 16);
+        Ui.Text(g, "DeltaFilter  v1.3", Ui.F(10.5f), Ui.Faint, 24, lh - 32, 150, 16);
 
         // ---- 页头 ----
         if (tab == 0)

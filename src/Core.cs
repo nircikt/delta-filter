@@ -174,6 +174,7 @@ class Cfg
             if (p == null || !global::Preset.IsValidName(p.Name) || string.Equals(p.Name, "原图", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(p.Name, "柔和", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(p.Name, "柔和·清晰", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(p.Name, "柔和平衡", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(p.Name, "柔和·远距", StringComparison.OrdinalIgnoreCase))
                 CustomPresets.RemoveAt(i);
             else p.Sanitize();
