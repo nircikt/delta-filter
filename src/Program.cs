@@ -26,10 +26,9 @@ static class Program
             r.AppendLine("=== Identity ===");
             r.Append(Mx.Dump(Mx.Identity));
             Preset[] ps = new Preset[] {
-                new Preset("柔和", 94, 92, 4, 0, 3, 0),
-                new Preset("柔和·清晰", 118, 97, 5, -3, -4, 0),
-                new Preset("柔和·远距", 130, 104, 6, -5, -5, 0),
-                new Preset("鹰眼·动态", 150, 118, 2, -4, -6, 0),
+                new Preset("柔和", 94, 92, 4, 0, 3, 0, 0, true, ""),
+                new Preset("柔和·清晰", 118, 97, 5, -3, -4, 0, 0, true, ""),
+                new Preset("柔和·远距", 130, 104, 6, -5, -5, 0, 0, true, ""),
             };
             foreach (Preset p in ps)
             {
@@ -96,7 +95,7 @@ static class Program
                 if (Ui.S < 1f) Ui.S = 1f;
                 if (Ui.S > 3f) Ui.S = 3f;
             }
-            // 小屏 / 高缩放时按工作区收敛，保证 820×690 的窗口和 13 项预设下拉完整落在屏幕内。
+            // 小屏 / 高缩放时按工作区收敛，保证 820×690 的窗口和预设下拉完整落在屏幕内。
             Rectangle wa = Screen.PrimaryScreen.WorkingArea;
             float fit = Math.Min((wa.Width - 32f) / 820f, (wa.Height - 32f) / 690f);
             if (fit > 0f && Ui.S > fit) Ui.S = Math.Max(0.75f, fit);

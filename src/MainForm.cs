@@ -13,37 +13,14 @@ class MainForm : Form
     const int W = 820, H = 690, SIDE = 188;
     const int PADX = 216, RIGHT = 792, CW = 576;
 
-    static readonly Preset[] P = new Preset[] {
-        new Preset("原图",            100, 100,  0,  0,   0,   0),
-        new Preset("柔和",             94,  92,  4,  0,   3,   0),
-        new Preset("柔和·清晰",        118,  97,  5, -3,  -4,   0),
-        new Preset("柔和·远距",        130, 104,  6, -5,  -5,   0),
-        new Preset("游戏加加·鲜艳",    142, 105,  0,  0,   4,   0),
-        new Preset("游戏加加·清晰",    116, 113,  2,  0,   0,   0),
-        new Preset("游戏加加·电影",    108, 110, -3,  6,   8,   0),
-        new Preset("鹰眼·动态",        150, 118,  2, -4,  -6,   0),
-        new Preset("鹰眼·远距",        162, 126,  4,  0,  -4,   0),
-        new Preset("竞技·高对比",      108, 121,  3,  0,  -3,   0),
-        new Preset("游戏加加·冷调",    112, 105,  0,  0, -10,   0),
-        new Preset("游戏加加·暖调",    116, 104,  0,  0,  12,   0),
-        new Preset("夜间·低蓝光",       95,  98, -2,  0,   9,   0),
-    };
-    static readonly string[] DESC = new string[] {
-        "恒等矩阵，不做任何色彩改动",
-        "低对比、微暖、略提亮：不刺眼的柔和观感",
-        "柔和的底子 + 抬饱和 + 冷色去雾，让远处目标从灰绿场景里跳出来",
-        "中间调 +6 · 饱和度 130% · 冷色去雾，远距辨识更强",
-        "高饱和、微暖，适合画面偏灰时提鲜",
-        "对比 113% · 饱和 116%，轮廓更分明",
-        "暖调、略降亮度、色相偏青，电影感",
-        "高饱和 + 高对比 + 偏冷，让移动目标更醒目（不修运动模糊）",
-        "最激进的一档：亮度和色差拉满，容易过曝偏色，建议训练场试",
-        "对比 121% · 略降色温，偏竞技的清晰感",
-        "冷色观感，适合暖色偏重的画面",
-        "暖色观感，适合冷色偏重的画面",
-        "轻微降蓝光，夜间使用更舒服",
+    static readonly Preset[] DEFAULTS = new Preset[] {
+        new Preset("原图",       100, 100, 0,  0,  0, 0, 0, true, "恒等矩阵，不做任何色彩改动"),
+        new Preset("柔和",        94,  92, 4,  0,  3, 0, 0, true, "低对比、微暖、略提亮：不刺眼的柔和观感"),
+        new Preset("柔和·清晰",   118,  97, 5, -3, -4, 0, 0, true, "柔和的底子 + 抬饱和 + 冷色去雾，让远处目标从灰绿场景里跳出来"),
+        new Preset("柔和·远距",   130, 104, 6, -5, -5, 0, 0, true, "中间调 +6 · 饱和度 130% · 冷色去雾，远距辨识更强"),
     };
 
+    readonly List<Preset> presets = new List<Preset>();
     Cfg cfg;
     bool magOk, closing;
     bool filterApplied, filterFailed;
@@ -56,7 +33,7 @@ class MainForm : Form
     Bitmap iconBitmap;
     Control[] page0, page1;
 
-    UiButton btnFilter, btnReset, btnHide, btnQuit, btnCross, btnUseFg;
+    UiButton btnFilter, btnReset, btnHide, btnQuit, btnCross, btnUseFg, btnSavePreset, btnRestorePreset;
     UiToggle chkFilter, chkAuto, chkCross;
     UiSelect cbPreset, cbStyle;
     UiSlider tbSat, tbCon, tbBri, tbHue, tbTmp, tbTin, tbSoft;
@@ -73,12 +50,15 @@ class MainForm : Form
     UiBadge badge;
     NotifyIcon tray;
     ContextMenuStrip trayMenu;
+    ToolStripMenuItem trayPresets;
     System.Windows.Forms.Timer tmr, saveTimer;
     string lastForeignExe;
 
     public MainForm(int startTab)
     {
         cfg = Cfg.Load();
+        presets.AddRange(DEFAULTS);
+        presets.AddRange(cfg.CustomPresets);
         magOk = N.MagInitialize();
         myPid = Process.GetCurrentProcess().Id;
         cross = new CrossForm();
@@ -169,10 +149,24 @@ class MainForm : Form
         AddTo(p0, lblPresetCap);
 
         cbPreset = new UiSelect();
-        foreach (Preset x in P) cbPreset.Items.Add(x.Name);
+        foreach (Preset x in presets) cbPreset.Items.Add(x.Name);
         cbPreset.SelectedIndexChanged += delegate { OnPreset(); };
         Place(cbPreset, 236, 194, 276, 40);
         AddTo(p0, cbPreset);
+
+        btnSavePreset = new UiButton();
+        btnSavePreset.Kind = UiButton.Outline;
+        btnSavePreset.Text = "保存为新预设";
+        btnSavePreset.Click += delegate { SaveAsNewPreset(); };
+        Place(btnSavePreset, 562, 163, 116, 28);
+        AddTo(p0, btnSavePreset);
+
+        btnRestorePreset = new UiButton();
+        btnRestorePreset.Kind = UiButton.Subtle;
+        btnRestorePreset.Text = "恢复当前预设";
+        btnRestorePreset.Click += delegate { RestoreCurrentPreset(); };
+        Place(btnRestorePreset, 684, 163, 108, 28);
+        AddTo(p0, btnRestorePreset);
 
         lblAuto = MakeLabel("仅游戏前台时生效", 520, 201, 200, 24, 13f, Ui.Ink, FontStyle.Regular, ContentAlignment.MiddleRight);
         AddTo(p0, lblAuto);
@@ -351,13 +345,19 @@ class MainForm : Form
         if (vThick != null) vThick.Text = tbThick.Value.ToString();
         if (vGap != null) vGap.Text = tbGap.Value.ToString();
         if (vAlpha != null) vAlpha.Text = (tbAlpha.Value * 100 / 255) + " %";
+        UpdatePresetDesc();
     }
     static string Sg(int v) { return (v > 0 ? "+" : "") + v; }
 
     void UpdatePresetDesc()
     {
         int i = cbPreset.SelectedIndex;
-        if (lblPresetDesc != null) lblPresetDesc.Text = (i >= 0 && i < DESC.Length) ? DESC[i] : "";
+        if (lblPresetDesc == null) return;
+        if (i < 0 || i >= presets.Count || tbSat == null) { lblPresetDesc.Text = ""; return; }
+        Preset p = presets[i];
+        bool modified = tbSat.Value != p.Sat || tbCon.Value != p.Con || tbBri.Value != p.Bri
+                     || tbHue.Value != p.Hue || tbTmp.Value != p.Temp || tbTin.Value != p.Tint || tbSoft.Value != p.Soft;
+        lblPresetDesc.Text = p.Describe(modified);
     }
 
     void UpdateSwatches()
@@ -382,8 +382,15 @@ class MainForm : Form
             tbTmp.Value = Cl(cfg.Temp, -20, 20);
             tbTin.Value = Cl(cfg.Tint, -20, 20);
             tbSoft.Value = Cl(cfg.Soft, 0, 100);
-            int idx = 0;
-            for (int i = 0; i < P.Length; i++) if (P[i].Name == cfg.Preset) idx = i;
+            int idx = FindPresetIndex(cfg.Preset);
+            if (idx < 0)
+            {
+                // 选中的预设已被删除（例如旧版里已移除的档位）：回到原图，不把旧参数冒充成原图。
+                idx = 0;
+                Preset d = presets[0];
+                tbSat.Value = d.Sat; tbCon.Value = d.Con; tbBri.Value = d.Bri;
+                tbHue.Value = d.Hue; tbTmp.Value = d.Temp; tbTin.Value = d.Tint; tbSoft.Value = d.Soft;
+            }
             cbPreset.SelectedIndex = idx;
             chkFilter.Checked = cfg.FilterOn;
             chkAuto.Checked = cfg.Auto;
@@ -417,8 +424,8 @@ class MainForm : Form
 
     void ApplyPreset(int i, bool resetSoft)
     {
-        if (i < 0 || i >= P.Length) return;
-        Preset p = P[i];
+        if (i < 0 || i >= presets.Count) return;
+        Preset p = presets[i];
         Sup();
         try
         {
@@ -428,13 +435,132 @@ class MainForm : Form
             tbHue.Value = Cl(p.Hue, -30, 30);
             tbTmp.Value = Cl(p.Temp, -20, 20);
             tbTin.Value = Cl(p.Tint, -20, 20);
-            if (resetSoft) tbSoft.Value = 0;
+            if (resetSoft || !p.BuiltIn) tbSoft.Value = Cl(p.Soft, 0, 100);
             if (i > 0) chkFilter.Checked = true;
         }
         finally { Unsup(); }
         UpdateVals();
         UpdatePresetDesc();
         ApplyFilter(); Save();
+    }
+
+    int FindPresetIndex(string name)
+    {
+        if (name == null) return -1;
+        for (int i = 0; i < presets.Count; i++)
+            if (string.Equals(presets[i].Name, name, StringComparison.OrdinalIgnoreCase)) return i;
+        return -1;
+    }
+
+    string SuggestCustomName()
+    {
+        for (int n = 1; n < 1000; n++)
+        {
+            string name = "自定义预设 " + n;
+            if (FindPresetIndex(name) < 0) return name;
+        }
+        return "自定义预设";
+    }
+
+    string ValidateNewPresetName(string raw, out string normalized)
+    {
+        normalized = (raw ?? "").Trim();
+        if (normalized.Length == 0) return "请输入预设名称";
+        if (normalized.Length > Preset.MaxNameLength) return "名称最多 " + Preset.MaxNameLength + " 个字符";
+        if (!Preset.IsValidName(normalized)) return "名称不能包含控制字符，首尾不能有空格";
+        if (FindPresetIndex(normalized) >= 0) return "已有同名预设，请换一个名称";
+        return null;
+    }
+
+    void SaveAsNewPreset()
+    {
+        if (cfg.CustomPresets.Count >= Cfg.MaxCustomPresets)
+        {
+            MessageBox.Show(this, "最多保存 " + Cfg.MaxCustomPresets + " 个自定义预设。",
+                "保存为新预设", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+        string chosen = null;
+        using (PresetNameDialog dlg = new PresetNameDialog(SuggestCustomName(), delegate(string raw, out string normalized)
+        {
+            string error = ValidateNewPresetName(raw, out normalized);
+            if (error == null) chosen = normalized;
+            return error;
+        }))
+        {
+            if (dlg.ShowDialog(this) != DialogResult.OK || chosen == null) return;
+        }
+        CommitNewPreset(chosen);
+    }
+
+    void CommitNewPreset(string name)
+    {
+        string normalized;
+        if (ValidateNewPresetName(name, out normalized) != null) return;
+        name = normalized;
+        Preset p = new Preset(name, tbSat.Value, tbCon.Value, tbBri.Value, tbHue.Value, tbTmp.Value, tbTin.Value, tbSoft.Value, false, "");
+        p.Desc = p.Describe(false);
+        cfg.CustomPresets.Add(p);
+        presets.Add(p);
+        ReloadPresetDropdown(p.Name);
+        RefreshPresetHotkeys();
+        ApplyPreset(presets.Count - 1, false);
+    }
+
+    void RestoreCurrentPreset()
+    {
+        int i = cbPreset.SelectedIndex;
+        if (i < 0 || i >= presets.Count) return;
+        Preset p = presets[i];
+        Sup();
+        try
+        {
+            tbSat.Value = Cl(p.Sat, 40, 220);
+            tbCon.Value = Cl(p.Con, 70, 150);
+            tbBri.Value = Cl(p.Bri, -25, 25);
+            tbHue.Value = Cl(p.Hue, -30, 30);
+            tbTmp.Value = Cl(p.Temp, -20, 20);
+            tbTin.Value = Cl(p.Tint, -20, 20);
+            tbSoft.Value = Cl(p.Soft, 0, 100);
+        }
+        finally { Unsup(); }
+        UpdateVals();
+        ApplyFilter(); Save();
+    }
+
+    void ReloadPresetDropdown(string selectName)
+    {
+        Sup();
+        try
+        {
+            cbPreset.SelectedIndex = -1;
+            cbPreset.Items.Clear();
+            foreach (Preset p in presets) cbPreset.Items.Add(p.Name);
+            int idx = FindPresetIndex(selectName);
+            cbPreset.SelectedIndex = idx < 0 ? 0 : idx;
+        }
+        finally { Unsup(); }
+        RebuildTrayPresets();
+        UpdatePresetDesc();
+    }
+
+    void RebuildTrayPresets()
+    {
+        if (trayPresets == null) return;
+        trayPresets.DropDownItems.Clear();
+        for (int i = 0; i < presets.Count; i++)
+        {
+            int k = i;
+            trayPresets.DropDownItems.Add(presets[i].Name, null, delegate { cbPreset.SelectedIndex = k; });
+        }
+    }
+
+    void RefreshPresetHotkeys()
+    {
+        for (int i = 1; i <= 9; i++) N.UnregisterHotKey(Handle, i);
+        int n = Math.Min(presets.Count, 9);
+        for (int i = 0; i < n; i++)
+            N.RegisterHotKey(Handle, i + 1, N.MOD_CONTROL | N.MOD_ALT, (uint)(0x31 + i));
     }
 
     void ApplyFilter()
@@ -559,13 +685,9 @@ class MainForm : Form
         m.Items.Add("显示窗口", null, delegate { RestoreFromTray(); });
         m.Items.Add("开 / 关滤镜", null, delegate { chkFilter.Checked = !chkFilter.Checked; });
         m.Items.Add("开 / 关准星", null, delegate { chkCross.Checked = !chkCross.Checked; });
-        ToolStripMenuItem sub = new ToolStripMenuItem("预设");
-        for (int i = 0; i < P.Length; i++)
-        {
-            int k = i;
-            sub.DropDownItems.Add(P[i].Name, null, delegate { cbPreset.SelectedIndex = k; });
-        }
-        m.Items.Add(sub);
+        trayPresets = new ToolStripMenuItem("预设");
+        RebuildTrayPresets();
+        m.Items.Add(trayPresets);
         m.Items.Add(new ToolStripSeparator());
         m.Items.Add("退出", null, delegate { Quit(); });
         tray.ContextMenuStrip = m;
@@ -600,7 +722,9 @@ class MainForm : Form
     {
         RefreshStatus();
         if (tray == null) return;
-        string t = "三角洲滤镜 — " + (chkFilter.Checked ? cbPreset.Items[Math.Max(0, cbPreset.SelectedIndex)] : "滤镜关")
+        string current = (cbPreset.SelectedIndex >= 0 && cbPreset.SelectedIndex < cbPreset.Items.Count)
+            ? cbPreset.Items[cbPreset.SelectedIndex] : "原图";
+        string t = "三角洲滤镜 — " + (chkFilter.Checked ? current : "滤镜关")
                  + " / 准星" + (chkCross.Checked ? "开" : "关");
         if (t.Length > 62) t = t.Substring(0, 62);
         tray.Text = t;
@@ -619,12 +743,12 @@ class MainForm : Form
     {
         List<string> fail = new List<string>();
         if (!N.RegisterHotKey(Handle, 100, N.MOD_CONTROL | N.MOD_ALT, 0x30)) fail.Add("Ctrl+Alt+0（滤镜开关）");
-        int n = Math.Min(P.Length, 9);
+        int n = Math.Min(presets.Count, 9);
         for (int i = 0; i < n; i++)
         {
             uint vk = (uint)(0x31 + i);
             if (!N.RegisterHotKey(Handle, i + 1, N.MOD_CONTROL | N.MOD_ALT, vk))
-                fail.Add("Ctrl+Alt+" + (i + 1) + "（" + P[i].Name + "）");
+                fail.Add("Ctrl+Alt+" + (i + 1) + "（" + presets[i].Name + "）");
         }
         if (!N.RegisterHotKey(Handle, 200, N.MOD_CONTROL | N.MOD_ALT, 0x58)) fail.Add("Ctrl+Alt+X（准星开关）");
         if (fail.Count > 0)
@@ -642,7 +766,7 @@ class MainForm : Form
             int id = m.WParam.ToInt32();
             if (id == 100) chkFilter.Checked = !chkFilter.Checked;
             else if (id == 200) chkCross.Checked = !chkCross.Checked;
-            else if (id >= 1 && id <= P.Length) cbPreset.SelectedIndex = id - 1;
+            else if (id >= 1 && id <= Math.Min(presets.Count, 9)) cbPreset.SelectedIndex = id - 1;
         }
         base.WndProc(ref m);
     }
@@ -656,7 +780,7 @@ class MainForm : Form
         cfg.Sat = tbSat.Value; cfg.Con = tbCon.Value; cfg.Bri = tbBri.Value;
         cfg.Hue = tbHue.Value; cfg.Temp = tbTmp.Value; cfg.Tint = tbTin.Value;
         cfg.Soft = tbSoft.Value;
-        cfg.Preset = (cbPreset.SelectedIndex >= 0 && cbPreset.SelectedIndex < P.Length) ? P[cbPreset.SelectedIndex].Name : "原图";
+        cfg.Preset = (cbPreset.SelectedIndex >= 0 && cbPreset.SelectedIndex < presets.Count) ? presets[cbPreset.SelectedIndex].Name : "原图";
         cfg.Cross.On = chkCross.Checked;
         cfg.Cross.Style = cbStyle.SelectedIndex < 0 ? 3 : cbStyle.SelectedIndex;
         cfg.Cross.Len = tbLen.Value; cfg.Cross.Thick = tbThick.Value;
@@ -680,7 +804,7 @@ class MainForm : Form
         {
             if (e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; Hide(); return; }
         }
-        for (int i = 1; i <= Math.Min(P.Length, 9); i++) N.UnregisterHotKey(Handle, i);
+        for (int i = 1; i <= 9; i++) N.UnregisterHotKey(Handle, i);
         N.UnregisterHotKey(Handle, 100);
         N.UnregisterHotKey(Handle, 200);
         FlushSave();
@@ -787,7 +911,7 @@ class MainForm : Form
         else { ct = "准星 · 已关闭"; cd = Ui.Faint; }
         Dot(g, 35, sy + 68, 3f, cd);
         Ui.Text(g, ct, Ui.F(12f), chkCross.Checked ? Ui.InkSoft : Ui.Muted, 46, sy + 58, 118, 20);
-        Ui.Text(g, "DeltaFilter  v1.1", Ui.F(10.5f), Ui.Faint, 24, lh - 32, 150, 16);
+        Ui.Text(g, "DeltaFilter  v1.2", Ui.F(10.5f), Ui.Faint, 24, lh - 32, 150, 16);
 
         // ---- 页头 ----
         if (tab == 0)
@@ -819,5 +943,86 @@ class MainForm : Form
         // ---- 外描边 ----
         using (GraphicsPath p = Ui.Round(0.5f * Ui.S, 0.5f * Ui.S, Width - Ui.S, Height - Ui.S, 16f * Ui.S))
         using (Pen pen = new Pen(Color.FromArgb(218, 218, 223), Math.Max(1f, Ui.S))) g.DrawPath(pen, p);
+    }
+}
+
+// 轻量命名对话框：只使用 WinForms 与现有自绘控件，不引入任何第三方组件。
+class PresetNameDialog : Form
+{
+    public delegate string NameValidator(string raw, out string normalized);
+    UiInput input;
+    Label error;
+    NameValidator validator;
+
+    static Label MakeLabel(string text, int x, int y, int w, int h, float px, Color color, FontStyle style)
+    {
+        Label l = new Label();
+        l.Text = text; l.AutoSize = false; l.UseMnemonic = false;
+        l.BackColor = Ui.White; l.ForeColor = color; l.Font = Ui.F(px, style);
+        l.Bounds = new Rectangle(Ui.P(x), Ui.P(y), Ui.P(w), Ui.P(h));
+        l.TextAlign = ContentAlignment.MiddleLeft;
+        return l;
+    }
+
+    public PresetNameDialog(string initialName, NameValidator validate)
+    {
+        validator = validate;
+        Text = "保存为新预设";
+        AutoScaleMode = AutoScaleMode.None;
+        FormBorderStyle = FormBorderStyle.FixedDialog;
+        MaximizeBox = false; MinimizeBox = false;
+        ShowInTaskbar = false; ShowIcon = false;
+        StartPosition = FormStartPosition.CenterParent;
+        BackColor = Ui.White;
+        Font = Ui.F(12f);
+        ClientSize = new Size(Ui.P(430), Ui.P(208));
+
+        Controls.Add(MakeLabel("保存为新预设", 24, 16, 382, 28, 15f, Ui.Ink, FontStyle.Bold));
+        Controls.Add(MakeLabel("把当前 7 项画面参数保存为新预设，之后可从列表直接调用。", 24, 46, 382, 22, 11.5f, Ui.Muted, FontStyle.Regular));
+
+        input = new UiInput();
+        input.MaxLength = Preset.MaxNameLength;
+        input.Value = initialName;
+        input.Bounds = new Rectangle(Ui.P(24), Ui.P(80), Ui.P(382), Ui.P(40));
+        Controls.Add(input);
+
+        error = MakeLabel("", 24, 124, 382, 20, 11.5f, Color.FromArgb(185, 28, 28), FontStyle.Regular);
+        Controls.Add(error);
+
+        UiButton cancel = new UiButton();
+        cancel.Kind = UiButton.Outline;
+        cancel.Text = "取消";
+        cancel.Bounds = new Rectangle(Ui.P(210), Ui.P(158), Ui.P(88), Ui.P(36));
+        cancel.Click += delegate { DialogResult = DialogResult.Cancel; Close(); };
+        Controls.Add(cancel);
+
+        UiButton save = new UiButton();
+        save.Kind = UiButton.Primary;
+        save.Text = "保存预设";
+        save.Bounds = new Rectangle(Ui.P(306), Ui.P(158), Ui.P(100), Ui.P(36));
+        save.Click += delegate { Accept(); };
+        Controls.Add(save);
+
+        KeyPreview = true;
+        KeyDown += delegate(object s, KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.Escape) { DialogResult = DialogResult.Cancel; Close(); e.SuppressKeyPress = true; }
+            else if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; Accept(); }
+        };
+        Shown += delegate { input.FocusInput(); };
+    }
+
+    void Accept()
+    {
+        string normalized;
+        string msg = validator(input.Value, out normalized);
+        if (msg != null)
+        {
+            error.Text = msg;
+            input.FocusInput();
+            return;
+        }
+        DialogResult = DialogResult.OK;
+        Close();
     }
 }

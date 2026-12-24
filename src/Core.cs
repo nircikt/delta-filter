@@ -1,6 +1,6 @@
 // 三角洲滤镜 (DeltaFilter) — 轻量化 · 不注入游戏 · 中文
 // 1) 全屏色彩矩阵：Windows 放大镜 API（MagSetFullscreenColorEffect），一次调用生效，零持续开销
-// 2) 柔和叠加：在任意预设上再压对比 / 抬中间调（游戏加加「柔和」观感），可 0-100 调
+// 2) 柔和叠加：在任意预设上再压对比 / 抬中间调，形成更柔和的观感，可 0-100 调
 // 3) 准星：单层 32bpp 分层窗口，UpdateLayeredWindow 只画一次，静止 0% CPU
 // 4) 前台检测：300 ms 一次 GetForegroundWindow，无进程缓存（避免 PID 复用误判）
 // 编译：csc /nologo /codepage:65001 /target:winexe /r:System.Windows.Forms.dll /r:System.Drawing.dll
@@ -68,11 +68,13 @@ class CrossCfg
 
 class Cfg
 {
+    public const int MaxCustomPresets = 12;
     public bool FilterOn = false;
     public bool Auto = true;          // true: 滤镜只在匹配的游戏位于前台时生效，切到桌面/别的程序自动还原
     public int Sat = 100, Con = 100, Bri = 0, Hue = 0, Temp = 0, Tint = 0, Soft = 0;
     public string Preset = "原图";
     public CrossCfg Cross = new CrossCfg();
+    public List<Preset> CustomPresets = new List<Preset>();
 
     public static string Dir
     {
@@ -88,6 +90,7 @@ class Cfg
     public static Cfg Load()
     {
         Cfg c = new Cfg();
+        SortedDictionary<int, Preset> custom = new SortedDictionary<int, Preset>();
         try
         {
             if (!File.Exists(F)) return c;
@@ -126,9 +129,24 @@ class Cfg
                     else if (k == "outline") c.Cross.Outline = v == "1";
                     else if (k == "match") c.Cross.Match = v;
                 }
+                else if (sec == "presets" && k.Length > 1 && k[0] == 'p')
+                {
+                    int idx;
+                    if (!int.TryParse(k.Substring(1), out idx) || idx < 0) continue;
+                    Preset p = global::Preset.FromStorage(v);
+                    if (p != null) custom[idx] = p;
+                }
             }
         }
         catch { }
+        foreach (KeyValuePair<int, Preset> kv in custom)
+        {
+            if (c.CustomPresets.Count >= MaxCustomPresets) break;
+            bool duplicate = false;
+            foreach (Preset old in c.CustomPresets)
+                if (string.Equals(old.Name, kv.Value.Name, StringComparison.OrdinalIgnoreCase)) { duplicate = true; break; }
+            if (!duplicate) c.CustomPresets.Add(kv.Value);
+        }
         c.Sanitize();
         return c;
     }
@@ -150,6 +168,17 @@ class Cfg
         Cross.G = Clamp(Cross.G, 0, 255);
         Cross.B = Clamp(Cross.B, 0, 255);
         if (string.IsNullOrWhiteSpace(Cross.Match)) Cross.Match = "delta";
+        for (int i = CustomPresets.Count - 1; i >= 0; i--)
+        {
+            Preset p = CustomPresets[i];
+            if (p == null || !global::Preset.IsValidName(p.Name) || string.Equals(p.Name, "原图", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(p.Name, "柔和", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(p.Name, "柔和·清晰", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(p.Name, "柔和·远距", StringComparison.OrdinalIgnoreCase))
+                CustomPresets.RemoveAt(i);
+            else p.Sanitize();
+        }
+        while (CustomPresets.Count > MaxCustomPresets) CustomPresets.RemoveAt(CustomPresets.Count - 1);
     }
     static int Clamp(int v, int a, int b) { return v < a ? a : (v > b ? b : v); }
 
@@ -173,6 +202,9 @@ class Cfg
             s.AppendLine("r=" + Cross.R); s.AppendLine("g=" + Cross.G); s.AppendLine("b=" + Cross.B);
             s.AppendLine("outline=" + (Cross.Outline ? "1" : "0"));
             s.AppendLine("match=" + Cross.Match);
+            s.AppendLine("[presets]");
+            for (int i = 0; i < CustomPresets.Count && i < MaxCustomPresets; i++)
+                s.AppendLine("p" + i + "=" + CustomPresets[i].ToStorage());
             string tmp = F + ".tmp";
             File.WriteAllText(tmp, s.ToString(), new UTF8Encoding(false));
             if (File.Exists(F)) File.Delete(F);
@@ -270,9 +302,68 @@ static class Mx
 
 class Preset
 {
-    public string Name; public int Sat, Con, Bri, Hue, Temp, Tint;
-    public Preset(string n, int s, int c, int b, int h, int t, int ti)
-    { Name = n; Sat = s; Con = c; Bri = b; Hue = h; Temp = t; Tint = ti; }
+    public const int MaxNameLength = 16;
+    public string Name, Desc;
+    public int Sat, Con, Bri, Hue, Temp, Tint, Soft;
+    public bool BuiltIn;
+
+    public Preset(string n, int s, int c, int b, int h, int t, int ti, int soft, bool builtIn, string desc)
+    {
+        Name = n; Sat = s; Con = c; Bri = b; Hue = h; Temp = t; Tint = ti; Soft = soft;
+        BuiltIn = builtIn; Desc = desc ?? "";
+    }
+
+    public void Sanitize()
+    {
+        Sat = Math.Max(40, Math.Min(220, Sat));
+        Con = Math.Max(70, Math.Min(150, Con));
+        Bri = Math.Max(-25, Math.Min(25, Bri));
+        Hue = Math.Max(-30, Math.Min(30, Hue));
+        Temp = Math.Max(-20, Math.Min(20, Temp));
+        Tint = Math.Max(-20, Math.Min(20, Tint));
+        Soft = Math.Max(0, Math.Min(100, Soft));
+    }
+
+    public static bool IsValidName(string name)
+    {
+        if (string.IsNullOrEmpty(name) || name.Length > MaxNameLength || name.Trim() != name) return false;
+        foreach (char ch in name) if (char.IsControl(ch)) return false;
+        return true;
+    }
+
+    // 自定义预设只保存名称与七项参数；名称用 Base64(UTF-8) 存储，允许中文和常见符号，
+    // 不会破坏 config.ini 的节名/键值格式。
+    public string ToStorage()
+    {
+        string n = Convert.ToBase64String(Encoding.UTF8.GetBytes(Name));
+        return n + "\t" + Sat + "\t" + Con + "\t" + Bri + "\t" + Hue + "\t" + Temp + "\t" + Tint + "\t" + Soft;
+    }
+
+    public static Preset FromStorage(string raw)
+    {
+        try
+        {
+            string[] a = raw.Split('\t');
+            if (a.Length != 8) return null;
+            string n = Encoding.UTF8.GetString(Convert.FromBase64String(a[0])).Trim();
+            if (!IsValidName(n)) return null;
+            int[] v = new int[7];
+            for (int i = 0; i < 7; i++) if (!int.TryParse(a[i + 1], out v[i])) return null;
+            Preset p = new Preset(n, v[0], v[1], v[2], v[3], v[4], v[5], v[6], false, "");
+            p.Sanitize();
+            p.Desc = p.Describe(false);
+            return p;
+        }
+        catch { return null; }
+    }
+
+    public string Describe(bool modified)
+    {
+        if (BuiltIn) return Desc + (modified ? "  ·  已修改" : "");
+        string s = "自定义预设  ·  饱和 " + Sat + "%  ·  对比 " + Con + "%  ·  亮度 " + (Bri > 0 ? "+" : "") + Bri
+                 + "  ·  柔和 " + Soft;
+        return s + (modified ? "  ·  已修改" : "");
+    }
 }
 
 #region 准星窗口

@@ -492,7 +492,9 @@ class UiInput : UiControl
         BackColor = Ui.White;
     }
     public string Value { get { return box.Text; } set { box.Text = value; } }
+    public int MaxLength { get { return box.MaxLength; } set { box.MaxLength = value; } }
     public void SelectAllText() { box.SelectAll(); }
+    public void FocusInput() { box.Focus(); box.SelectAll(); }
     protected override void OnResize(EventArgs e)
     {
         base.OnResize(e);
