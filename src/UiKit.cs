@@ -614,7 +614,7 @@ class UiNav : UiControl
                     using (SolidBrush b = new SolidBrush(c)) g.FillEllipse(b, Ui.RF(ks[i] - 2.2f, ys[i] - 2.2f, 4.4f, 4.4f));
                 }
             }
-            else
+            else if (kind == 1)
             {
                 g.DrawEllipse(pen, Ui.RF(cx - 5.6f, cy - 5.6f, 11.2f, 11.2f));
                 g.DrawLine(pen, Ui.RF(cx, cy - 8.8f, 0.01f, 0.01f).Location, Ui.RF(cx, cy - 5f, 0.01f, 0.01f).Location);
@@ -623,8 +623,22 @@ class UiNav : UiControl
                 g.DrawLine(pen, Ui.RF(cx + 5f, cy, 0.01f, 0.01f).Location, Ui.RF(cx + 8.8f, cy, 0.01f, 0.01f).Location);
                 using (SolidBrush b = new SolidBrush(c)) g.FillEllipse(b, Ui.RF(cx - 1.3f, cy - 1.3f, 2.6f, 2.6f));
             }
+            else
+            {
+                // 齿轮：外圈 + 八个齿 + 内圈，表示「工具 / 系统设置」
+                g.DrawEllipse(pen, Ui.RF(cx - 5.4f, cy - 5.4f, 10.8f, 10.8f));
+                g.DrawEllipse(pen, Ui.RF(cx - 1.9f, cy - 1.9f, 3.8f, 3.8f));
+                for (int i = 0; i < 8; i++)
+                {
+                    double ang = i * Math.PI / 4.0;
+                    float x1 = cx + (float)(Math.Cos(ang) * 5.9), y1 = cy + (float)(Math.Sin(ang) * 5.9);
+                    float x2 = cx + (float)(Math.Cos(ang) * 8.6), y2 = cy + (float)(Math.Sin(ang) * 8.6);
+                    g.DrawLine(pen, Ui.RF(x1, y1, 0.01f, 0.01f).Location, Ui.RF(x2, y2, 0.01f, 0.01f).Location);
+                }
+            }
         }
-        Ui.Text(g, kind == 0 ? "调色" : "准星", Ui.F(13f, selected ? FontStyle.Bold : FontStyle.Regular), selected ? Ui.Ink : Ui.InkSoft,
+        string label = kind == 0 ? "调色" : (kind == 1 ? "准星" : "工具");
+        Ui.Text(g, label, Ui.F(13f, selected ? FontStyle.Bold : FontStyle.Regular), selected ? Ui.Ink : Ui.InkSoft,
             47f, 0, w - 52f, h, TextFormatFlags.Left);
     }
 }

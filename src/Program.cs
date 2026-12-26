@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
@@ -11,6 +12,10 @@ static class Program
     [STAThread]
     static int Main(string[] args)
     {
+        // ---------- 一次性动作（界面提权后会带着这些参数重新拉起自己） ----------
+        int act = RunAction(args);
+        if (act != int.MinValue) return act;
+
         bool selftest = false, dump = false;
         int startTab = 0;
         foreach (string a in args)
@@ -18,6 +23,7 @@ static class Program
             if (a == "--selftest") selftest = true;
             if (a == "--dumpmatrix") dump = true;
             if (a == "--tab2") startTab = 1;
+            if (a == "--tab3") startTab = 2;
         }
 
         if (dump)
@@ -81,6 +87,17 @@ static class Program
             }
             catch (Exception ex) { r.AppendLine("CROSS_EX: " + ex); code = 4; }
 
+            // 工具页后端自检（只读：检测显卡、枚举 ACE 组件，不写注册表）
+            try
+            {
+                r.AppendLine("=== GPU ===");
+                r.Append(GpuTool.Report());
+                r.AppendLine("=== ACE ===");
+                r.Append(AceTool.Report());
+                r.AppendLine("IsAdmin=" + Elev.IsAdmin());
+            }
+            catch (Exception ex) { r.AppendLine("TOOLS_EX: " + ex); code = 5; }
+
             File.WriteAllText(Path.Combine(Path.GetTempPath(), "deltafilter_selftest.txt"), r.ToString(), Encoding.UTF8);
             return code;
         }
@@ -105,5 +122,58 @@ static class Program
             Application.Run(new MainForm(startTab));
         }
         return 0;
+    }
+
+    // 处理 --gpu-list / --gpu-set / --gpu-restore / --ace-list / --ace-limit / --ace-restore。
+    // 命中就执行并把结果写进 %APPDATA%\DeltaFilter\last-action.txt，返回退出码；否则返回 int.MinValue。
+    static int RunAction(string[] args)
+    {
+        if (args == null || args.Length == 0) return int.MinValue;
+        string a0 = args[0];
+        bool hit = false;
+        bool ok = true;
+        string msg = "";
+
+        if (a0 == "--gpu-list") { hit = true; msg = GpuTool.Report(); }
+        else if (a0 == "--ace-list") { hit = true; msg = AceTool.Report(); }
+        else if (a0 == "--gpu-set" && args.Length >= 3)
+        {
+            hit = true;
+            ok = GpuTool.Apply(args[1], args[2], out msg);
+        }
+        else if (a0 == "--gpu-restore" && args.Length >= 2)
+        {
+            hit = true;
+            ok = GpuTool.Restore(args[1], out msg);
+        }
+        else if (a0 == "--ace-limit") { hit = true; ok = AceTool.Limit(out msg); }
+        else if (a0 == "--ace-restore") { hit = true; ok = AceTool.Restore(out msg); }
+        else if (a0 == "--preset-del" && args.Length >= 2)
+        {
+            hit = true;
+            Cfg c = Cfg.Load();
+            List<Preset> all = PresetCatalog.All(c);
+            string reason = PresetOps.Delete(all, c, args[1]);
+            if (reason == null)
+            {
+                c.Save();
+                ok = true;
+                msg = "已删除自定义预设「" + args[1] + "」，剩余自定义预设 " + c.CustomPresets.Count + " 个。";
+            }
+            else { ok = false; msg = reason; }
+        }
+        else if (a0 == "--preset-list")
+        {
+            hit = true;
+            Cfg c = Cfg.Load();
+            StringBuilder sb = new StringBuilder();
+            foreach (Preset p in PresetCatalog.All(c))
+                sb.AppendLine((p.BuiltIn ? "[内置] " : "[自定义] ") + p.Name);
+            msg = sb.ToString();
+        }
+
+        if (!hit) return int.MinValue;
+        ActionLog.Write((ok ? "[OK] " : "[FAIL] ") + msg);
+        return ok ? 0 : 2;
     }
 }

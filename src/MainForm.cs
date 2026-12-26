@@ -13,28 +13,20 @@ class MainForm : Form
     const int W = 820, H = 690, SIDE = 188;
     const int PADX = 216, RIGHT = 792, CW = 576;
 
-    static readonly Preset[] DEFAULTS = new Preset[] {
-        new Preset("原图",       100, 100, 0,  0,  0, 0, 0, true, "恒等矩阵，不做任何色彩改动"),
-        new Preset("柔和",        94,  92, 4,  0,  3, 0, 0, true, "低对比、微暖、略提亮：不刺眼的柔和观感"),
-        new Preset("柔和·清晰",   118,  97, 5, -3, -4, 0, 0, true, "柔和的底子 + 抬饱和 + 冷色去雾，让远处目标从灰绿场景里跳出来"),
-        new Preset("柔和平衡",     125, 102, 6, -4, -5, 0, 0, true, "柔和·清晰与柔和·远距的中间档：色彩更均衡，远距目标保留一定辨识度"),
-        new Preset("柔和·远距",   130, 104, 6, -5, -5, 0, 0, true, "中间调 +6 · 饱和度 130% · 冷色去雾，远距辨识更强"),
-    };
-
     readonly List<Preset> presets = new List<Preset>();
     Cfg cfg;
     bool magOk, closing;
     bool filterApplied, filterFailed;
     int supDepth;
-    string hotkeyWarn;
+    string hotkeyNote;
     CrossForm cross;
     int tab;
     int myPid;
     Icon iconLarge, trayIcon;
     Bitmap iconBitmap;
-    Control[] page0, page1;
+    Control[] page0, page1, page2;
 
-    UiButton btnFilter, btnReset, btnHide, btnQuit, btnCross, btnUseFg, btnSavePreset, btnRestorePreset;
+    UiButton btnFilter, btnReset, btnHide, btnQuit, btnCross, btnUseFg, btnSavePreset, btnRestorePreset, btnDeletePreset;
     UiToggle chkFilter, chkAuto, chkCross;
     UiSelect cbPreset, cbStyle;
     UiSlider tbSat, tbCon, tbBri, tbHue, tbTmp, tbTin, tbSoft;
@@ -55,10 +47,39 @@ class MainForm : Form
     System.Windows.Forms.Timer tmr, saveTimer;
     string lastForeignExe;
 
+    // 工具页：显卡型号伪装 / ACE 限制
+    UiNav navTools;
+    UiSelect cbGpu;
+    UiInput txtGpuName;
+    UiSelect cbGpuPreset;
+    UiButton btnGpuApply, btnGpuRestore, btnGpuRefresh, btnAceLimit, btnAceRestore, btnAceRefresh;
+    Label lblGpuNow, lblGpuMsg, lblAceNow, lblAceDetail, lblAceMsg, lblGpuCap, lblGpuNameCap, lblGpuPresetHint;
+    List<GpuAdapter> gpus = new List<GpuAdapter>();
+    bool gpuLoading, aceLimited;
+
+    // 推荐型号：按档位给出「驱动里真实存在的显示名」，选中即填入名称框。
+    // 越往下档位越低，游戏引擎按型号给的默认画质档也越低（三角洲按显卡型号设默认画质）。
+    static readonly string[] GpuPresets = new string[] {
+        "中端  ·  NVIDIA GeForce RTX 4060",
+        "中端  ·  NVIDIA GeForce RTX 3060",
+        "中端  ·  NVIDIA GeForce RTX 2060",
+        "入门  ·  NVIDIA GeForce GTX 1660 SUPER",
+        "入门  ·  NVIDIA GeForce GTX 1650",
+        "入门  ·  NVIDIA GeForce GTX 1060 6GB",
+        "入门  ·  NVIDIA GeForce GTX 1050 Ti",
+        "入门  ·  NVIDIA GeForce GTX 750 Ti",
+        "核显  ·  Intel(R) UHD Graphics 630",
+        "核显  ·  Intel(R) Iris(R) Xe Graphics",
+        "AMD  ·  AMD Radeon RX 6600",
+        "AMD  ·  AMD Radeon RX 580 2048SP",
+        "AMD  ·  AMD Radeon RX 560",
+        "AMD  ·  AMD Radeon R9 270X",
+    };
+
     public MainForm(int startTab)
     {
         cfg = Cfg.Load();
-        presets.AddRange(DEFAULTS);
+        presets.AddRange(PresetCatalog.BuiltIns);
         presets.AddRange(cfg.CustomPresets);
         magOk = N.MagInitialize();
         myPid = Process.GetCurrentProcess().Id;
@@ -95,6 +116,10 @@ class MainForm : Form
         Place(navCross, 16, 178, 156, 42);
         navCross.Click += delegate { SwitchTab(1); };
         Controls.Add(navCross);
+        navTools = new UiNav(2);
+        Place(navTools, 16, 228, 156, 42);
+        navTools.Click += delegate { SwitchTab(2); };
+        Controls.Add(navTools);
 
         // ---------- 窗口按钮 / 状态徽章 ----------
         btnMin = new UiWinButton(0);
@@ -146,7 +171,7 @@ class MainForm : Form
         Place(btnQuit, 728, 104, 64, 40);
         AddTo(p0, btnQuit);
 
-        lblPresetCap = MakeLabel("预设", 236, 170, 200, 18, 11.5f, Ui.Muted, FontStyle.Regular, ContentAlignment.MiddleLeft);
+        lblPresetCap = MakeLabel("预设", 236, 170, 56, 18, 11.5f, Ui.Muted, FontStyle.Regular, ContentAlignment.MiddleLeft);
         AddTo(p0, lblPresetCap);
 
         cbPreset = new UiSelect();
@@ -157,23 +182,30 @@ class MainForm : Form
 
         btnSavePreset = new UiButton();
         btnSavePreset.Kind = UiButton.Outline;
-        btnSavePreset.Text = "保存为新预设";
+        btnSavePreset.Text = "保存预设";
         btnSavePreset.Click += delegate { SaveAsNewPreset(); };
-        Place(btnSavePreset, 562, 163, 116, 28);
+        Place(btnSavePreset, 524, 194, 82, 40);
         AddTo(p0, btnSavePreset);
 
         btnRestorePreset = new UiButton();
         btnRestorePreset.Kind = UiButton.Subtle;
-        btnRestorePreset.Text = "恢复当前预设";
+        btnRestorePreset.Text = "恢复预设";
         btnRestorePreset.Click += delegate { RestoreCurrentPreset(); };
-        Place(btnRestorePreset, 684, 163, 108, 28);
+        Place(btnRestorePreset, 610, 194, 82, 40);
         AddTo(p0, btnRestorePreset);
 
-        lblAuto = MakeLabel("仅游戏前台时生效", 520, 201, 200, 24, 13f, Ui.Ink, FontStyle.Regular, ContentAlignment.MiddleRight);
+        btnDeletePreset = new UiButton();
+        btnDeletePreset.Kind = UiButton.Subtle;
+        btnDeletePreset.Text = "删除预设";
+        btnDeletePreset.Click += delegate { DeletePreset(); };
+        Place(btnDeletePreset, 696, 194, 88, 40);
+        AddTo(p0, btnDeletePreset);
+
+        lblAuto = MakeLabel("仅游戏前台时生效", 306, 166, 160, 18, 11.5f, Ui.InkSoft, FontStyle.Regular, ContentAlignment.MiddleLeft);
         AddTo(p0, lblAuto);
-        lblAutoSub = MakeLabel("切出游戏自动还原桌面原色", 490, 225, 230, 18, 10.5f, Ui.Muted, FontStyle.Regular, ContentAlignment.MiddleRight);
+        lblAutoSub = MakeLabel("切出游戏自动还原桌面原色", 528, 166, 248, 18, 10.5f, Ui.Muted, FontStyle.Regular, ContentAlignment.MiddleRight);
         AddTo(p0, lblAutoSub);
-        Place(chkAuto, 730, 202, 42, 24);
+        Place(chkAuto, 470, 163, 42, 24);
         AddTo(p0, chkAuto);
 
         lblPresetDesc = MakeLabel("", 236, 260, 548, 20, 11.5f, Ui.Muted, FontStyle.Regular, ContentAlignment.MiddleLeft);
@@ -270,26 +302,126 @@ class MainForm : Form
         lblCrossCaption = MakeLabel("位置跟随前台游戏窗口中心  ·  点击穿透  ·  静止时不重绘", 236, 584, 536, 20, 11.5f, Ui.Muted, FontStyle.Regular, ContentAlignment.MiddleLeft);
         AddTo(p1, lblCrossCaption);
 
+        // ============================================================
+        //  工具页（显卡型号 / ACE 限制）
+        // ============================================================
+        List<Control> p2 = new List<Control>();
+
+        lblGpuNow = MakeLabel("正在检测显示适配器…", 236, 140, 536, 20, 11.5f, Ui.InkSoft, FontStyle.Regular, ContentAlignment.MiddleLeft);
+        AddTo(p2, lblGpuNow);
+        lblGpuCap = MakeLabel("显卡", 236, 162, 240, 16, 10.5f, Ui.Muted, FontStyle.Regular, ContentAlignment.MiddleLeft);
+        AddTo(p2, lblGpuCap);
+        lblGpuNameCap = MakeLabel("目标显示名称（改系统显示名，不动硬件）", 494, 162, 298, 16, 10.5f, Ui.Muted, FontStyle.Regular, ContentAlignment.MiddleLeft);
+        AddTo(p2, lblGpuNameCap);
+
+        cbGpu = new UiSelect();
+        cbGpu.SelectedIndexChanged += delegate
+        {
+            if (gpuLoading) return;
+            int i = cbGpu.SelectedIndex;
+            if (i >= 0 && i < gpus.Count && txtGpuName != null) txtGpuName.Value = gpus[i].Name;
+        };
+        Place(cbGpu, 236, 182, 250, 40);
+        AddTo(p2, cbGpu);
+
+        txtGpuName = new UiInput();
+        txtGpuName.MaxLength = 64;
+        Place(txtGpuName, 494, 182, 298, 40);
+        AddTo(p2, txtGpuName);
+
+        cbGpuPreset = new UiSelect();
+        cbGpuPreset.Items.Add("推荐型号（选一项即填入名称）");
+        foreach (string s in GpuPresets) cbGpuPreset.Items.Add(s);
+        cbGpuPreset.SelectedIndex = 0;
+        cbGpuPreset.SelectedIndexChanged += delegate
+        {
+            if (gpuLoading) return;
+            int i = cbGpuPreset.SelectedIndex;
+            if (i <= 0 || i - 1 >= GpuPresets.Length || txtGpuName == null) return;
+            string name = GpuPresets[i - 1];
+            int cut = name.LastIndexOf("  ·  ");
+            if (cut >= 0) name = name.Substring(cut + 5);
+            txtGpuName.Value = name;
+            SetMsg(lblGpuMsg, "已填入「" + name + "」，点「一键改型号」应用。", true);
+        };
+        Place(cbGpuPreset, 236, 232, 340, 40);
+        AddTo(p2, cbGpuPreset);
+
+        lblGpuPresetHint = MakeLabel("也可以直接在右上角输入任意型号", 584, 232, 208, 40, 10.5f, Ui.Muted, FontStyle.Regular, ContentAlignment.MiddleRight);
+        AddTo(p2, lblGpuPresetHint);
+
+        btnGpuApply = new UiButton();
+        btnGpuApply.Kind = UiButton.Primary;
+        btnGpuApply.Text = "一键改型号";
+        btnGpuApply.Click += delegate { ApplyGpuName(); };
+        Place(btnGpuApply, 236, 282, 140, 40);
+        AddTo(p2, btnGpuApply);
+
+        btnGpuRestore = new UiButton();
+        btnGpuRestore.Kind = UiButton.Outline;
+        btnGpuRestore.Text = "一键恢复";
+        btnGpuRestore.Click += delegate { RestoreGpuName(); };
+        Place(btnGpuRestore, 384, 282, 120, 40);
+        AddTo(p2, btnGpuRestore);
+
+        btnGpuRefresh = new UiButton();
+        btnGpuRefresh.Kind = UiButton.Ghost;
+        btnGpuRefresh.Text = "刷新";
+        btnGpuRefresh.Click += delegate { RefreshGpuList(); SetMsg(lblGpuMsg, "已重新读取显卡信息。", true); };
+        Place(btnGpuRefresh, 512, 282, 76, 40);
+        AddTo(p2, btnGpuRefresh);
+
+        lblGpuMsg = MakeLabel("首次修改前会自动备份原始值，随时可一键恢复。", 236, 330, 536, 20, 11f, Ui.Muted, FontStyle.Regular, ContentAlignment.MiddleLeft);
+        AddTo(p2, lblGpuMsg);
+
+        lblAceNow = MakeLabel("正在读取 ACE 组件…", 236, 404, 536, 20, 11.5f, Ui.InkSoft, FontStyle.Regular, ContentAlignment.MiddleLeft);
+        AddTo(p2, lblAceNow);
+        lblAceDetail = MakeLabel("", 236, 428, 536, 34, 10.5f, Ui.Muted, FontStyle.Regular, ContentAlignment.TopLeft);
+        AddTo(p2, lblAceDetail);
+
+        btnAceLimit = new UiButton();
+        btnAceLimit.Kind = UiButton.Primary;
+        btnAceLimit.Text = "限制 ACE";
+        btnAceLimit.Click += delegate { LimitAce(); };
+        Place(btnAceLimit, 236, 472, 140, 40);
+        AddTo(p2, btnAceLimit);
+
+        btnAceRestore = new UiButton();
+        btnAceRestore.Kind = UiButton.Outline;
+        btnAceRestore.Text = "恢复 ACE";
+        btnAceRestore.Click += delegate { RestoreAce(); };
+        Place(btnAceRestore, 384, 472, 120, 40);
+        AddTo(p2, btnAceRestore);
+
+        btnAceRefresh = new UiButton();
+        btnAceRefresh.Kind = UiButton.Ghost;
+        btnAceRefresh.Text = "刷新";
+        btnAceRefresh.Click += delegate { RefreshAceStatus(); SetMsg(lblAceMsg, "已重新读取 ACE 组件状态。", true); };
+        Place(btnAceRefresh, 512, 472, 76, 40);
+        AddTo(p2, btnAceRefresh);
+
+        lblAceMsg = MakeLabel("限制只停 ACE 的服务 / 按需驱动与常驻进程，不删文件、不卸载 ACE。", 236, 522, 536, 44, 11f, Ui.Muted, FontStyle.Regular, ContentAlignment.TopLeft);
+        AddTo(p2, lblAceMsg);
+
         page0 = p0.ToArray();
         page1 = p1.ToArray();
+        page2 = p2.ToArray();
 
         ReadCfgUI();
-        tab = (startTab == 1 ? 1 : 0);
+        tab = startTab == 1 ? 1 : (startTab == 2 ? 2 : 0);
         ApplyFilter();
         ApplyCross();
         SwitchTab(tab);
         MakeTray();
         RegisterHotkeys();
+        RefreshGpuList();
+        RefreshAceStatus();
 
         tmr = new System.Windows.Forms.Timer(); tmr.Interval = 300; tmr.Tick += delegate { OnTick(); }; tmr.Start();
         saveTimer = new System.Windows.Forms.Timer(); saveTimer.Interval = 600;
         saveTimer.Tick += delegate { saveTimer.Stop(); cfg.Save(); };
 
         FormClosing += OnClosing;
-        Shown += delegate
-        {
-            if (hotkeyWarn != null) MessageBox.Show(this, hotkeyWarn, "热键注册失败", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-        };
     }
 
     void Place(Control c, float x, float y, float w, float h)
@@ -529,6 +661,207 @@ class MainForm : Form
         ApplyFilter(); Save();
     }
 
+    // 删除自定义预设：内置预设不可删，删除后自动选中相邻项（不改当前画面参数）
+    void DeletePreset()
+    {
+        int i = cbPreset.SelectedIndex;
+        if (i < 0 || i >= presets.Count) return;
+        Preset p = presets[i];
+        if (p.BuiltIn)
+        {
+            MessageBox.Show(this, "「" + p.Name + "」是内置预设，不能删除。\n\n只能删除用「保存预设」自己创建的预设。",
+                "删除预设", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+        if (MessageBox.Show(this,
+                "确定删除自定义预设「" + p.Name + "」吗？\n\n只删除这一个自定义预设，内置预设与其它自定义预设不受影响，当前画面参数也保持不变。",
+                "删除预设", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+            return;
+
+        string reason = PresetOps.Delete(presets, cfg, p.Name);
+        if (reason != null)
+        {
+            MessageBox.Show(this, reason, "删除预设", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+        int next = Math.Min(i, presets.Count - 1);
+        if (next < 0) next = 0;
+        ReloadPresetDropdown(presets[next].Name);
+        RefreshPresetHotkeys();
+        Save();
+    }
+
+    // ---------------- 工具页：显卡型号 ----------------
+    void RefreshGpuList()
+    {
+        if (cbGpu == null || txtGpuName == null) return;
+        gpuLoading = true;
+        try
+        {
+            string keep = null;
+            int sel = cbGpu.SelectedIndex;
+            if (sel >= 0 && sel < gpus.Count) keep = gpus[sel].Instance;
+
+            gpus = GpuTool.Detect();
+            cbGpu.SelectedIndex = -1;
+            cbGpu.Items.Clear();
+            foreach (GpuAdapter a in gpus) cbGpu.Items.Add(a.Label);
+
+            int idx = 0;
+            if (keep != null)
+                for (int k = 0; k < gpus.Count; k++)
+                    if (string.Equals(gpus[k].Instance, keep, StringComparison.OrdinalIgnoreCase)) { idx = k; break; }
+
+            if (gpus.Count > 0)
+            {
+                cbGpu.SelectedIndex = idx;
+                txtGpuName.Value = gpus[idx].Name;
+                lblGpuNow.Text = "当前：" + gpus[idx].Name + (gpus[idx].Spoofed ? "  ·  已伪装（可一键恢复）" : "  ·  未修改");
+            }
+            else
+            {
+                lblGpuNow.Text = "没有检测到显示适配器";
+                txtGpuName.Value = "";
+            }
+        }
+        finally { gpuLoading = false; }
+    }
+
+    static void SetMsg(Label l, string text, bool ok)
+    {
+        if (l == null) return;
+        l.ForeColor = ok ? Color.FromArgb(21, 128, 61) : Color.FromArgb(185, 28, 28);
+        l.Text = text ?? "";
+    }
+
+    void ApplyGpuName()
+    {
+        int i = cbGpu.SelectedIndex;
+        if (i < 0 || i >= gpus.Count) { SetMsg(lblGpuMsg, "没有选中显卡，请先点「刷新」。", false); return; }
+        string name = (txtGpuName.Value ?? "").Trim();
+        string err = GpuTool.ValidateName(name);
+        if (err != null) { SetMsg(lblGpuMsg, err, false); return; }
+        if (string.Equals(name, gpus[i].Name, StringComparison.Ordinal))
+        {
+            SetMsg(lblGpuMsg, "与当前型号相同，没有需要写入的改动。", false);
+            return;
+        }
+
+        bool ok;
+        string msg;
+        if (Elev.IsAdmin()) ok = GpuTool.Apply(gpus[i].Instance, name, out msg);
+        else
+        {
+            int code = Elev.RunSelf("--gpu-set \"" + gpus[i].Instance + "\" \"" + name + "\"");
+            if (code == -2) { SetMsg(lblGpuMsg, "已取消管理员授权（UAC），未做任何改动。", false); return; }
+            ok = code == 0;
+            msg = ActionLog.Read().Trim();
+            if (msg.Length == 0) msg = ok ? "已完成" : ("失败：退出码 " + code);
+        }
+        RefreshGpuList();
+        if (ok) SetMsg(lblGpuMsg, "已改为 " + name + "  ·  WMI / 设备管理器立即生效，可点「一键恢复」还原", true);
+        else
+        {
+            SetMsg(lblGpuMsg, "写入失败，请查看弹窗里的逐项结果", false);
+            MessageBox.Show(this, msg, "改显卡型号失败", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+    }
+
+    void RestoreGpuName()
+    {
+        int i = cbGpu.SelectedIndex;
+        if (i < 0 || i >= gpus.Count) { SetMsg(lblGpuMsg, "没有选中显卡，请先点「刷新」。", false); return; }
+        bool ok;
+        string msg;
+        if (Elev.IsAdmin()) ok = GpuTool.Restore(gpus[i].Instance, out msg);
+        else
+        {
+            int code = Elev.RunSelf("--gpu-restore \"" + gpus[i].Instance + "\"");
+            if (code == -2) { SetMsg(lblGpuMsg, "已取消管理员授权（UAC）。", false); return; }
+            ok = code == 0;
+            msg = ActionLog.Read().Trim();
+            if (msg.Length == 0) msg = ok ? "已恢复" : ("失败：退出码 " + code);
+        }
+        RefreshGpuList();
+        SetMsg(lblGpuMsg, ok ? "已恢复为原始型号" : "恢复失败", ok);
+        if (!ok) MessageBox.Show(this, msg, "恢复显卡型号失败", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+    }
+
+    // ---------------- 工具页：ACE ----------------
+    void RefreshAceStatus()
+    {
+        if (lblAceNow == null) return;
+        List<AceItem> items = AceTool.Detect();
+        int svc = 0, drv = 0, disabled = 0;
+        bool hasBoot = false;
+        StringBuilder svcNames = new StringBuilder();
+        foreach (AceItem it in items)
+        {
+            if (it.Driver)
+            {
+                drv++;
+                if (it.Start <= 1) hasBoot = true;
+            }
+            else
+            {
+                svc++;
+                if (svcNames.Length > 0) svcNames.Append(" · ");
+                svcNames.Append(it.Name);
+            }
+            if (it.Start == 4) disabled++;
+        }
+        aceLimited = disabled > 0;
+        lblAceNow.Text = "服务 " + svc + " · 驱动 " + drv + " · 已禁用 " + disabled + " · 运行中进程 " + AceTool.ProcessCount();
+        lblAceDetail.Text = items.Count == 0
+            ? "没有检测到 ACE 组件（未安装或已卸载）。"
+            : "服务：" + svcNames.ToString() + "\r\n驱动 " + drv + " 个" + (hasBoot ? "（含 ACE-BOOT 启动型，限制时自动跳过）" : "");
+        RefreshStatus();
+    }
+
+    void LimitAce()
+    {
+        if (MessageBox.Show(this,
+                "将停止并禁用 ACE 的用户态服务与按需驱动，并结束其常驻进程。\n\n" +
+                "· 改动前自动备份，可点「恢复 ACE」原样还原；\n" +
+                "· 限制后进入游戏可能提示反作弊异常，ACE 下次随游戏启动会自检修复；\n" +
+                "· 开机启动型驱动（ACE-BOOT）保持不动，避免影响系统启动。\n\n继续？",
+                "限制 ACE", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+            return;
+
+        bool ok;
+        string msg;
+        if (Elev.IsAdmin()) ok = AceTool.Limit(out msg);
+        else
+        {
+            int code = Elev.RunSelf("--ace-limit");
+            if (code == -2) { SetMsg(lblAceMsg, "已取消管理员授权（UAC），未做任何改动。", false); return; }
+            ok = code == 0;
+            msg = ActionLog.Read().Trim();
+            if (msg.Length == 0) msg = ok ? "已限制" : ("失败：退出码 " + code);
+        }
+        RefreshAceStatus();
+        SetMsg(lblAceMsg, ok ? "ACE 已限制：服务与按需驱动已禁用、常驻进程已结束，可随时「恢复 ACE」。" : "未能完成限制，详见弹窗。", ok);
+        if (!ok) MessageBox.Show(this, msg, "限制 ACE", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+    }
+
+    void RestoreAce()
+    {
+        bool ok;
+        string msg;
+        if (Elev.IsAdmin()) ok = AceTool.Restore(out msg);
+        else
+        {
+            int code = Elev.RunSelf("--ace-restore");
+            if (code == -2) { SetMsg(lblAceMsg, "已取消管理员授权（UAC）。", false); return; }
+            ok = code == 0;
+            msg = ActionLog.Read().Trim();
+            if (msg.Length == 0) msg = ok ? "已恢复" : ("失败：退出码 " + code);
+        }
+        RefreshAceStatus();
+        SetMsg(lblAceMsg, ok ? "已恢复 ACE 组件原来的启动类型。" : "恢复未完成，详见弹窗。", ok);
+        if (!ok) MessageBox.Show(this, msg, "恢复 ACE", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+    }
+
     void ReloadPresetDropdown(string selectName)
     {
         Sup();
@@ -715,7 +1048,8 @@ class MainForm : Form
             else if (filterApplied) badge.SetState("已启用", 2);
             else badge.SetState("待机中", 1);
         }
-        else badge.SetState(chkCross.Checked ? "已启用" : "未启用", chkCross.Checked ? 2 : 0);
+        else if (tab == 1) badge.SetState(chkCross.Checked ? "已启用" : "未启用", chkCross.Checked ? 2 : 0);
+        else badge.SetState(aceLimited ? "ACE 已限制" : "ACE 正常", aceLimited ? 1 : 2);
         Invalidate();
     }
 
@@ -733,10 +1067,13 @@ class MainForm : Form
 
     void SwitchTab(int t)
     {
-        tab = t == 1 ? 1 : 0;
+        tab = (t == 1 || t == 2) ? t : 0;
         if (page0 != null) foreach (Control c in page0) c.Visible = tab == 0;
         if (page1 != null) foreach (Control c in page1) c.Visible = tab == 1;
+        if (page2 != null) foreach (Control c in page2) c.Visible = tab == 2;
         if (navFilter != null) { navFilter.Selected = tab == 0; navCross.Selected = tab == 1; }
+        if (navTools != null) navTools.Selected = tab == 2;
+        if (tab == 2) { RefreshGpuList(); RefreshAceStatus(); }
         RefreshStatus();
     }
 
@@ -752,12 +1089,8 @@ class MainForm : Form
                 fail.Add("Ctrl+Alt+" + (i + 1) + "（" + presets[i].Name + "）");
         }
         if (!N.RegisterHotKey(Handle, 200, N.MOD_CONTROL | N.MOD_ALT, 0x58)) fail.Add("Ctrl+Alt+X（准星开关）");
-        if (fail.Count > 0)
-        {
-            StringBuilder s = new StringBuilder("以下热键被其他程序占用，未能注册（可改用托盘菜单操作）：\r\n\r\n");
-            foreach (string f in fail) s.AppendLine("  " + f);
-            hotkeyWarn = s.ToString();
-        }
+        // 不再弹模态框：被占用的热键只在页脚用一行琥珀色文字提示，托盘菜单照常可用。
+        hotkeyNote = fail.Count == 0 ? null : "热键被占用：" + string.Join(" · ", fail.ToArray()) + "（可用托盘菜单操作）";
     }
 
     protected override void WndProc(ref Message m)
@@ -912,7 +1245,7 @@ class MainForm : Form
         else { ct = "准星 · 已关闭"; cd = Ui.Faint; }
         Dot(g, 35, sy + 68, 3f, cd);
         Ui.Text(g, ct, Ui.F(12f), chkCross.Checked ? Ui.InkSoft : Ui.Muted, 46, sy + 58, 118, 20);
-        Ui.Text(g, "DeltaFilter  v1.3", Ui.F(10.5f), Ui.Faint, 24, lh - 32, 150, 16);
+        Ui.Text(g, "DeltaFilter  v1.4", Ui.F(10.5f), Ui.Faint, 24, lh - 32, 150, 16);
 
         // ---- 页头 ----
         if (tab == 0)
@@ -920,25 +1253,50 @@ class MainForm : Form
             Ui.Text(g, "画面调色", Ui.F(24f, FontStyle.Bold), Ui.Ink, PADX, 36, 360, 34);
             Ui.Text(g, "全屏色彩矩阵 · 实时生效 · 不注入游戏", Ui.F(12f), Ui.Muted, PADX, 72, 440, 18);
         }
-        else
+        else if (tab == 1)
         {
             Ui.Text(g, "准星", Ui.F(24f, FontStyle.Bold), Ui.Ink, PADX, 36, 360, 34);
             Ui.Text(g, "分层窗口绘制 · 点击穿透 · 静止零重绘", Ui.F(12f), Ui.Muted, PADX, 72, 440, 18);
         }
+        else
+        {
+            Ui.Text(g, "工具", Ui.F(24f, FontStyle.Bold), Ui.Ink, PADX, 36, 360, 34);
+            Ui.Text(g, "显卡型号伪装 · ACE 限制 · 一键应用与恢复", Ui.F(12f), Ui.Muted, PADX, 72, 470, 18);
+        }
 
         // ---- 卡片 ----
-        Ui.Card(g, PADX, 158, CW, 94, 14f, Ui.White, Ui.Border);
+        string hint = tab == 0 ? "Ctrl+Alt+0 开关滤镜  ·  Ctrl+Alt+1–9 切换预设  ·  改动自动保存"
+                    : (tab == 1 ? "Ctrl+Alt+X 开关准星  ·  仅目标程序前台时显示  ·  改动自动保存"
+                              : "所有改动自动备份，可随时一键恢复  ·  需要管理员权限时程序会请求 UAC");
+        if (hotkeyNote != null) hint = hotkeyNote;
+        Color hintColor = hotkeyNote != null ? Color.FromArgb(180, 83, 9) : Ui.Muted;
+
         if (tab == 0)
         {
+            Ui.Card(g, PADX, 158, CW, 94, 14f, Ui.White, Ui.Border);
             Ui.Card(g, PADX, 288, CW, 340, 14f, Ui.White, Ui.Border);
             Ui.Text(g, "画面参数", Ui.F(14f, FontStyle.Bold), Ui.Ink, 236, 302, 200, 22);
             Ui.Text(g, "拖动即时生效", Ui.F(11.5f), Ui.Muted, 572, 302, 200, 22, TextFormatFlags.Right);
-            Ui.Text(g, "Ctrl+Alt+0 开关滤镜  ·  Ctrl+Alt+1–9 切换预设  ·  改动自动保存", Ui.F(11.5f), Ui.Muted, PADX, 645, 560, 20);
+            Ui.Text(g, hint, Ui.F(11.5f), hintColor, PADX, 645, 570, 20);
+        }
+        else if (tab == 1)
+        {
+            Ui.Card(g, PADX, 158, CW, 94, 14f, Ui.White, Ui.Border);
+            Ui.Card(g, PADX, 266, CW, 362, 14f, Ui.White, Ui.Border);
+            Ui.Text(g, hint, Ui.F(11.5f), hintColor, PADX, 645, 570, 20);
         }
         else
         {
-            Ui.Card(g, PADX, 266, CW, 362, 14f, Ui.White, Ui.Border);
-            Ui.Text(g, "Ctrl+Alt+X 开关准星  ·  仅目标程序前台时显示  ·  改动自动保存", Ui.F(11.5f), Ui.Muted, PADX, 645, 570, 20);
+            Ui.Card(g, PADX, 104, CW, 248, 14f, Ui.White, Ui.Border);
+            Ui.Text(g, "显卡型号", Ui.F(14f, FontStyle.Bold), Ui.Ink, 236, 116, 200, 22);
+            Ui.Text(g, "只改系统显示名 · 不动硬件 · 可一键恢复", Ui.F(11.5f), Ui.Muted, 420, 116, 372, 22, TextFormatFlags.Right);
+
+            Ui.Card(g, PADX, 366, CW, 252, 14f, Ui.White, Ui.Border);
+            Ui.Text(g, "三角洲 ACE 限制", Ui.F(14f, FontStyle.Bold), Ui.Ink, 236, 378, 220, 22);
+            Ui.Text(g, "服务 / 按需驱动 / 常驻进程", Ui.F(11.5f), Ui.Muted, 552, 378, 240, 22, TextFormatFlags.Right);
+            Ui.Text(g, "限制后进游戏可能提示反作弊异常，点「恢复 ACE」即可还原；ACE 下次启动游戏时会自检并修复。",
+                Ui.F(10.5f), Ui.Faint, 236, 588, 536, 18);
+            Ui.Text(g, hint, Ui.F(11.5f), hintColor, PADX, 645, 576, 20);
         }
 
         // ---- 外描边 ----

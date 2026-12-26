@@ -171,11 +171,7 @@ class Cfg
         for (int i = CustomPresets.Count - 1; i >= 0; i--)
         {
             Preset p = CustomPresets[i];
-            if (p == null || !global::Preset.IsValidName(p.Name) || string.Equals(p.Name, "原图", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(p.Name, "柔和", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(p.Name, "柔和·清晰", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(p.Name, "柔和平衡", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(p.Name, "柔和·远距", StringComparison.OrdinalIgnoreCase))
+            if (p == null || !global::Preset.IsValidName(p.Name) || PresetCatalog.IsBuiltInName(p.Name))
                 CustomPresets.RemoveAt(i);
             else p.Sanitize();
         }
@@ -364,6 +360,55 @@ class Preset
         string s = "自定义预设  ·  饱和 " + Sat + "%  ·  对比 " + Con + "%  ·  亮度 " + (Bri > 0 ? "+" : "") + Bri
                  + "  ·  柔和 " + Soft;
         return s + (modified ? "  ·  已修改" : "");
+    }
+}
+
+// 内置预设目录：界面、配置校验与命令行（--preset-del）共用同一份名单，
+// 保证「内置预设不能删除」这条规则在任何入口都一致。
+static class PresetCatalog
+{
+    public static readonly Preset[] BuiltIns = new Preset[] {
+        new Preset("原图",       100, 100, 0,  0,  0, 0, 0, true, "恒等矩阵，不做任何色彩改动"),
+        new Preset("柔和",        94,  92, 4,  0,  3, 0, 0, true, "低对比、微暖、略提亮：不刺眼的柔和观感"),
+        new Preset("柔和·清晰",   118,  97, 5, -3, -4, 0, 0, true, "柔和的底子 + 抬饱和 + 冷色去雾，让远处目标从灰绿场景里跳出来"),
+        new Preset("柔和平衡",     125, 102, 6, -4, -5, 0, 0, true, "柔和·清晰与柔和·远距的中间档：色彩更均衡，远距目标保留一定辨识度"),
+        new Preset("柔和·远距",   130, 104, 6, -5, -5, 0, 0, true, "中间调 +6 · 饱和度 130% · 冷色去雾，远距辨识更强"),
+    };
+
+    public static bool IsBuiltInName(string name)
+    {
+        foreach (Preset p in BuiltIns)
+            if (string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
+    }
+
+    public static List<Preset> All(Cfg cfg)
+    {
+        List<Preset> list = new List<Preset>();
+        list.AddRange(BuiltIns);
+        if (cfg != null) list.AddRange(cfg.CustomPresets);
+        return list;
+    }
+}
+
+// 预设删除策略集中在这里：界面按钮与 --preset-del 走同一段逻辑。
+static class PresetOps
+{
+    // 删除成功返回 null；否则返回给用户看的原因。
+    public static string Delete(List<Preset> all, Cfg cfg, string name)
+    {
+        if (all == null || cfg == null) return "内部状态未就绪";
+        if (string.IsNullOrEmpty(name)) return "没有指定要删除的预设";
+
+        Preset target = null;
+        for (int i = 0; i < all.Count; i++)
+            if (string.Equals(all[i].Name, name, StringComparison.OrdinalIgnoreCase)) { target = all[i]; break; }
+        if (target == null) return "没有找到名为「" + name + "」的预设";
+        if (target.BuiltIn) return "「" + name + "」是内置预设，不能删除。";
+
+        cfg.CustomPresets.RemoveAll(delegate(Preset x) { return string.Equals(x.Name, target.Name, StringComparison.OrdinalIgnoreCase); });
+        all.Remove(target);
+        return null;
     }
 }
 

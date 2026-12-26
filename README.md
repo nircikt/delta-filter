@@ -2,6 +2,8 @@
 
 轻量、开源、**不注入游戏**的 Windows 全屏调色 / 柔和 + 准星工具。为《三角洲行动》而做，但匹配规则可改，不绑定任何游戏。
 
+v1.4 起多一个 **工具页**：一键改显卡显示型号（按型号降画质档）、一键限制三角洲 ACE，两者都自动备份、可一键恢复。
+
 ![新版调色页](docs/ui-window.png)
 
 > 调色页为正式版实机截图：游戏在前台，自动跟随生效中。默认开启「仅游戏前台时生效」，进游戏自动套用，切回桌面自动还原为原色。
@@ -12,7 +14,7 @@
 - vibranceGUI 没有中文界面；
 - vkSumi 是 Linux 的 Vulkan 层，Windows 上没有现成 exe。
 
-所以自己写了一个：**新版极简中文界面、单文件 exe（约 147 KB，含七档应用图标）、零第三方依赖**（只用 .NET Framework 4.x 自带程序集），双击即用。
+所以自己写了一个：**新版极简中文界面、单文件 exe（约 173 KB，含七档应用图标）、零第三方依赖**（只用 .NET Framework 4.x 自带程序集），双击即用。
 
 ## 功能
 
@@ -48,6 +50,7 @@
 
 - 拖动任意滑杆（七项参数全部计入，包括柔和强度）→ 点 **保存为新预设** → 输入名称，当前参数会作为新预设加入下拉列表并自动选中。
 - 点 **恢复当前预设** → 把滑杆恢复为当前所选预设已保存的数值。内置预设恢复为它自己的参数，**不是恢复成「原图」**；自定义预设会连同柔和强度一起恢复。
+- 点 **删除预设** → 只删当前选中的**自定义**预设；选中内置预设时按钮会直接提示「内置预设不能删除」，任何入口（界面 / `--preset-del`）都拦得住。
 - 「恢复当前预设」不会改变滤镜总开关，也不会删除其他自定义预设。
 - 自定义预设保存在 `%APPDATA%\DeltaFilter\config.ini` 的 `[presets]` 段，最多 12 个，名称最多 16 个字符；重名会被拒绝。
 
@@ -74,11 +77,47 @@
 
 | 指标 | 数值 |
 |---|---|
-| exe 体积 | 约 147 KB（新版 150,016 字节，含七档图标；旧版约 32 KB） |
+| exe 体积 | 约 173 KB（v1.4 为 177,152 字节，含七档图标与工具页；v1.3 为 150,016 字节，旧版约 32 KB） |
 | 工作集 | 约 31–86 MB（启动/空闲约 31–40 MB；交互、预设下拉与实机生效后实测最高约 86 MB，随界面/托盘状态浮动） |
 | 空闲 CPU | 4 秒增量 0 ms（新版界面轮询 + 自动落盘计时器均运行时测得） |
 | 画面实测 | 滤镜与准星核心沿用旧版实机验证：与未开启相比未见明显掉帧，鼠标跟手 |
 | 反作弊 | 不注入 / 不读内存 / 不装驱动；旧版实机 ACE 无异常告警，新版只重做界面与交互 |
+
+### 7. 显卡型号伪装（工具页）
+
+三角洲这类引擎会按显卡型号给默认画质档，型号越「低端」，引擎自己压的画质档越低，GPU 占用就下来了。工具页的「显卡型号」卡片做的就是这件事：**只改系统里的显示名**，不刷 BIOS、不装驱动、不碰硬件。
+
+| 操作 | 说明 |
+|---|---|
+| 选显卡 | 列出所有显示适配器（`Enum\PCI\...` 里 ClassGUID 为显示类的实例） |
+| 推荐型号 | 下拉直接选一个档位，选中即填入右侧名称框，点一次「一键改型号」生效 |
+| 一键改型号 | 写 `DeviceDesc` + `DriverDesc` + `HardwareInformation.AdapterString/ChipType`，写后**回读校验**，逐项报告成功与否 |
+| 一键恢复 | 按改之前自动存下的原始值原样写回（连 `@oem23.inf,%nvidia_dev.2803%;NVIDIA GeForce RTX 4060 Ti` 这种间接字符串也一字节不差） |
+
+推荐型号（都是驱动里真实存在的显示名，按档位排）：
+
+| 档位 | 型号 |
+|---|---|
+| 中端 | `NVIDIA GeForce RTX 4060` / `RTX 3060` / `RTX 2060` |
+| 入门 | `NVIDIA GeForce GTX 1660 SUPER` / `GTX 1650` / `GTX 1060 6GB` / `GTX 1050 Ti` / `GTX 750 Ti` |
+| 核显 | `Intel(R) UHD Graphics 630` / `Intel(R) Iris(R) Xe Graphics` |
+| AMD | `AMD Radeon RX 6600` / `AMD Radeon RX 580 2048SP` / `AMD Radeon RX 560` / `AMD Radeon R9 270X` |
+
+实测（本机 RTX 4060 Ti，写 `NVIDIA GeForce GTX 750 Ti`）：`Get-CimInstance Win32_VideoController` 的 `Name` 与 `VideoProcessor` 立刻变成新名字，**不用重启**；「一键恢复」后两处都回到 `NVIDIA GeForce RTX 4060 Ti`，备份目录清空。
+
+注意：GPU-Z、HWiNFO 这类直接读硬件的工具仍显示真型号；装/升级显卡驱动会覆盖回真实名称，需要重新改一次。
+
+### 8. 三角洲 ACE 限制（工具页）
+
+ACE（AntiCheatExpert）由用户态服务 + 一批按需加载的内核驱动 + 常驻进程组成。工具页的「ACE 限制」卡片：
+
+| 操作 | 实际动作 |
+|---|---|
+| 限制 ACE | 停掉 `AntiCheatExpert Service`、`AntiCheatExpert Protection` 两个服务并把启动类型改成「已禁用」；把 `ACE-BASE` / `ace-game` / `ace-game-0` / `ACE-ADVT` / `ACE-CORE*` / `ACE-SSC-DRV64` 等按需驱动的 `Start` 改成 4（禁用）；结束 `SGuard64` / `SGuardSvc64` / `SGuardUpdate64` / `ACE-Service64` / `ACE-Tray` 等常驻进程 |
+| 恢复 ACE | 按 `ace-backup.txt` 里的原启动类型逐项写回，原来在跑的服务重新拉起 |
+| 刷新 | 重新枚举注册表里的 ACE 服务/驱动与当前进程 |
+
+`ACE-BOOT`（System 启动型，开机就加载）**不参与限制**，避免影响系统启动；界面上会写清楚跳过了哪一项。改动前自动备份，删文件、卸驱动的动作一概没有。限制后直接进游戏可能提示反作弊异常，点「恢复 ACE」即可，ACE 下次随游戏启动也会自检修复。
 
 ## 热键
 
@@ -88,7 +127,7 @@
 | `Ctrl+Alt+1` ~ `Ctrl+Alt+9` | 切换当前列表前 1–9 个预设（含自定义） |
 | `Ctrl+Alt+X` | 准星开 / 关 |
 
-热键被其他程序占用时，启动会在弹窗中列出失败项；也可在托盘右键菜单里操作。
+热键被其他程序占用时**不再弹模态框**（旧版会一直弹「热键注册失败」），只在页脚用一行琥珀色文字写「热键被占用：Ctrl+Alt+X（准星开关）」，所有功能照常可在托盘右键菜单里操作。
 
 ## 用法
 
@@ -117,6 +156,9 @@
 - 色彩矩阵做不了**锐化 / 降噪**（需要邻域采样）。需要锐度时建议用 NVIDIA 驱动的「图像锐化」（0.4–0.6）配合本工具调色，见 [调优指南](docs/三角洲清晰度配置指南.md)。
 - 与其他全屏颜色滤镜（如 Windows 颜色滤镜）同时开会互相覆盖。
 - 准星固定在**前台窗口几何中心**；窗口化且窗口内容不居中时会偏。
+- 显卡型号伪装改的是**系统显示名**，不影响实际性能、驱动版本或 PCI ID；GPU-Z 等直读硬件的工具仍显示真型号，装/升级显卡驱动会把名字覆盖回去。
+- 显卡伪装会让「显示名」与真实硬件不一致；如果游戏或反作弊校验这一点，可能出现异常判定，是否使用自行评估。
+- 「限制 ACE」只停用户态服务、按需驱动与常驻进程，不动 `ACE-BOOT` 启动型驱动、不删任何文件；限制状态下进游戏可能被 ACE 拦下，点「恢复 ACE」或让游戏自检修复即可。
 - 本工具是单机显示辅助，不修改游戏文件；请自行确认符合游戏用户协议。
 
 ## 编译
@@ -129,7 +171,7 @@
 C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /target:winexe /codepage:65001 /optimize+ `
   /out:dist\DeltaFilter.exe /win32icon:assets\DeltaFilter.ico /resource:assets\DeltaFilter.ico,DeltaFilter.ico `
   /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll `
-  src\Core.cs src\UiKit.cs src\MainForm.cs src\Program.cs
+  src\Core.cs src\SystemTools.cs src\UiKit.cs src\MainForm.cs src\Program.cs
 ```
 
 自检参数：
@@ -138,16 +180,27 @@ C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /target:winexe /
 dist\DeltaFilter.exe --dumpmatrix   # 打印各预设 5×5 矩阵到 %TEMP%\deltafilter_matrix.txt，不动屏幕
 dist\DeltaFilter.exe --selftest     # 真实调用一次 API（屏幕闪 250ms 后恢复）
 dist\DeltaFilter.exe --tab2         # 启动直接停在「准星」页
+dist\DeltaFilter.exe --tab3         # 启动直接停在「工具」页
+dist\DeltaFilter.exe --gpu-list     # 只读：列出显示适配器与当前 DeviceDesc / DriverDesc
+dist\DeltaFilter.exe --ace-list     # 只读：列出 ACE 服务、驱动、进程与启动类型
+dist\DeltaFilter.exe --gpu-set "PCI\VEN_10DE&DEV_...\4&..." "NVIDIA GeForce GTX 750 Ti"
+dist\DeltaFilter.exe --gpu-restore "PCI\VEN_10DE&DEV_...\4&..."   # 按备份写回原始名称
+dist\DeltaFilter.exe --ace-limit | --ace-restore                  # 限制 / 恢复 ACE 组件
+dist\DeltaFilter.exe --preset-list            # 列出内置与自定义预设
+dist\DeltaFilter.exe --preset-del "自定义 1"   # 删除自定义预设；内置预设会被拒绝
 ```
+
+上面每个一次性动作都会把逐项结果写进 `%APPDATA%\DeltaFilter\last-action.txt`；需要管理员权限的动作若当前进程不是管理员，界面会自动用 `runas` 重新拉起自己，取消 UAC 则不会做任何改动。
 
 ## 目录
 
 ```
 delta-filter/
 ├─ src/Core.cs                     色彩矩阵、配置与自定义预设存储、准星分层窗、Win32 调用
+├─ src/SystemTools.cs              工具页后端：显卡型号伪装（注册表）、ACE 限制（SCM + 注册表）、提权与动作日志
 ├─ src/UiKit.cs                    无第三方依赖的自绘控件库
-├─ src/MainForm.cs                 新版主界面与交互逻辑
-├─ src/Program.cs                  入口、DPI 适配、自检参数
+├─ src/MainForm.cs                 新版主界面与交互逻辑（调色 / 准星 / 工具 三页）
+├─ src/Program.cs                  入口、DPI 适配、自检与一次性动作参数
 ├─ assets/DeltaFilter.ico          七档多尺寸图标（同时内嵌到 exe）
 ├─ assets/icon-512.png             大尺寸图标源图
 ├─ tools/IconGen.cs                图标生成工具源码（约 100 行）
@@ -159,6 +212,15 @@ delta-filter/
 ├─ docs/三角洲清晰度配置指南.md      游戏内 / 驱动 / 显示器侧的完整调优指南
 └─ experimental/sharpen-engine/    已弃用的实验性锐化引擎源码（仅供参考，默认不构建）
 ```
+
+## v1.4 更新日志
+
+- **删除预设**：调色页新增「删除预设」，只删自定义预设；内置预设在任何入口都拒绝删除（界面提示 + `--preset-del` 返回同样原因）。删除策略抽到 `PresetOps`，界面与命令行共用同一份逻辑与内置名单（`PresetCatalog`）。
+- **工具页 · 显卡型号伪装**：新增第三个页签「工具」，列出显示适配器，支持推荐型号下拉 + 手动输入、一键改型号 / 一键恢复；写 `Enum\PCI\...\DeviceDesc` 与显示类 `DriverDesc`、`HardwareInformation.AdapterString/ChipType`，写后回读校验，改前备份原始值（含 `@inf,%key%;名称` 间接字符串），恢复时逐字节写回。
+- **推荐型号**：中端 RTX 4060 / 3060 / 2060；入门 GTX 1660 SUPER / 1650 / 1060 6GB / **1050 Ti** / **750 Ti**；核显 UHD 630 / Iris Xe；AMD RX 6600 / RX 580 2048SP / **RX 560** / **R9 270X**。旗舰档（4090 / 4080 SUPER / RX 7900 XTX）已移除。
+- **工具页 · ACE 限制**：识别 ACE 的 2 个服务 + 10 个驱动与常驻进程，一键停服务 + 禁启动类型 + 结束进程，`ACE-BOOT` 启动型驱动自动跳过；改前备份到 `ace-backup.txt`，一键恢复原启动类型并在需要时重新拉起服务。
+- **不再弹「热键注册失败」**：热键被占用时只在页脚显示一行琥珀色提示，可用托盘菜单代替，不再每次启动都弹模态框。
+- **自动提权**：需要管理员的操作（改型号、限制/恢复 ACE）若当前不是管理员，会自动 `runas` 重新拉起自己执行一次性动作，逐项结果写入 `last-action.txt`；取消 UAC 不做任何改动。
 
 ## v1.2 更新日志
 
