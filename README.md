@@ -98,7 +98,6 @@ v1.4 起多一个 **工具页**：一键改显卡显示型号（按型号降画�
 
 | 档位 | 型号 |
 |---|---|
-| 中端 | `NVIDIA GeForce RTX 4060` / `RTX 3060` / `RTX 2060` |
 | 入门 | `NVIDIA GeForce GTX 1660 SUPER` / `GTX 1650` / `GTX 1060 6GB` / `GTX 1050 Ti` / `GTX 750 Ti` |
 | 核显 | `Intel(R) UHD Graphics 630` / `Intel(R) Iris(R) Xe Graphics` |
 | AMD | `AMD Radeon RX 6600` / `AMD Radeon RX 580 2048SP` / `AMD Radeon RX 560` / `AMD Radeon R9 270X` |
@@ -217,7 +216,7 @@ delta-filter/
 
 - **删除预设**：调色页新增「删除预设」，只删自定义预设；内置预设在任何入口都拒绝删除（界面提示 + `--preset-del` 返回同样原因）。删除策略抽到 `PresetOps`，界面与命令行共用同一份逻辑与内置名单（`PresetCatalog`）。
 - **工具页 · 显卡型号伪装**：新增第三个页签「工具」，列出显示适配器，支持推荐型号下拉 + 手动输入、一键改型号 / 一键恢复；写 `Enum\PCI\...\DeviceDesc` 与显示类 `DriverDesc`、`HardwareInformation.AdapterString/ChipType`，写后回读校验，改前备份原始值（含 `@inf,%key%;名称` 间接字符串），恢复时逐字节写回。
-- **推荐型号**：中端 RTX 4060 / 3060 / 2060；入门 GTX 1660 SUPER / 1650 / 1060 6GB / **1050 Ti** / **750 Ti**；核显 UHD 630 / Iris Xe；AMD RX 6600 / RX 580 2048SP / **RX 560** / **R9 270X**。旗舰档（4090 / 4080 SUPER / RX 7900 XTX）已移除。
+- **推荐型号**：入门 GTX 1660 SUPER / 1650 / 1060 6GB / **1050 Ti** / **750 Ti**；核显 UHD 630 / Iris Xe；AMD RX 6600 / RX 580 2048SP / **RX 560** / **R9 270X**。中端（4060 / 3060 / 2060）与旗舰档（4090 / 4080 SUPER / RX 7900 XTX）已移除。
 - **工具页 · ACE 限制**：识别 ACE 的 2 个服务 + 10 个驱动与常驻进程，一键停服务 + 禁启动类型 + 结束进程，`ACE-BOOT` 启动型驱动自动跳过；改前备份到 `ace-backup.txt`，一键恢复原启动类型并在需要时重新拉起服务。
 - **不再弹「热键注册失败」**：热键被占用时只在页脚显示一行琥珀色提示，可用托盘菜单代替，不再每次启动都弹模态框。
 - **自动提权**：需要管理员的操作（改型号、限制/恢复 ACE）若当前不是管理员，会自动 `runas` 重新拉起自己执行一次性动作，逐项结果写入 `last-action.txt`；取消 UAC 不做任何改动。

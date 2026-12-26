@@ -60,9 +60,6 @@ class MainForm : Form
     // 推荐型号：按档位给出「驱动里真实存在的显示名」，选中即填入名称框。
     // 越往下档位越低，游戏引擎按型号给的默认画质档也越低（三角洲按显卡型号设默认画质）。
     static readonly string[] GpuPresets = new string[] {
-        "中端  ·  NVIDIA GeForce RTX 4060",
-        "中端  ·  NVIDIA GeForce RTX 3060",
-        "中端  ·  NVIDIA GeForce RTX 2060",
         "入门  ·  NVIDIA GeForce GTX 1660 SUPER",
         "入门  ·  NVIDIA GeForce GTX 1650",
         "入门  ·  NVIDIA GeForce GTX 1060 6GB",
