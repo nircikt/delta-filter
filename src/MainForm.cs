@@ -67,7 +67,6 @@ class MainForm : Form
         "入门  ·  NVIDIA GeForce GTX 750 Ti",
         "核显  ·  Intel(R) UHD Graphics 630",
         "核显  ·  Intel(R) Iris(R) Xe Graphics",
-        "AMD  ·  AMD Radeon RX 6600",
         "AMD  ·  AMD Radeon RX 580 2048SP",
         "AMD  ·  AMD Radeon RX 560",
         "AMD  ·  AMD Radeon R9 270X",
